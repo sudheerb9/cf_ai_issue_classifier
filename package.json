@@ -1,7 +1,7 @@
 {
-	"name": "cloudflare-agent-starter",
+	"name": "cf-ai-issue-classifier",
 	"version": "1.0.0",
-	"description": "",
+	"description": "AI-powered issue triage and classification system for Linear with Cloudflare Agents",
 	"type": "module",
 	"private": true,
 	"scripts": {
@@ -17,7 +17,12 @@
 	"keywords": [
 		"cloudflare",
 		"ai",
-		"agents"
+		"agents",
+		"linear",
+		"issue-tracking",
+		"mcp",
+		"triage",
+		"classification"
 	],
 	"author": "",
 	"license": "MIT",

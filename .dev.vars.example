@@ -1,3 +1,9 @@
 OPENAI_API_KEY=sk-proj-1234567890
 # Optional - Cloudflare AI Gateway https://developers.cloudflare.com/ai-gateway/
 # GATEWAY_BASE_URL=https://gateway.ai.cloudflare.com/v1/..
+# Linear MCP - Model Context Protocol server URL for Linear integration
+LINEAR_MCP_URL=https://mcp.linear.app/sse
+# Linear workspace identifier (optional, used to construct links)
+LINEAR_WORKSPACE=your-workspace-name
+# OAuth callback URL for MCP flows (defaults to the local worker dev URL)
+MCP_CALLBACK_URL=http://localhost:5174/mcp/callback

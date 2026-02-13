@@ -1,256 +1,162 @@
-# 🤖 Chat Agent Starter Kit
+# AI Issue Classifier for Linear
 
-![npm i agents command](./npm-agents-banner.svg)
+A Cloudflare Workers app that uses AI to automatically classify and create issues in Linear. It analyzes issue titles and descriptions to estimate severity, sentiment, and routes them to the right team.
 
-<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/cloudflare/agents-starter"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare"/></a>
+## Overview
 
-A starter template for building AI-powered chat agents using Cloudflare's Agent platform, powered by [`agents`](https://www.npmjs.com/package/agents). This project provides a foundation for creating interactive chat experiences with AI, complete with a modern UI and tool integration capabilities.
+When you submit an issue through the chat interface, the AI:
+1. Estimates severity (critical, high, medium, low)
+2. Estimates customer sentiment (urgent, negative, neutral, positive)
+3. Determines which team should handle it (Engineering, Product, Customer Support, Sales)
+4. Creates the issue in Linear after you confirm
+
+All the analysis happens automatically - you just provide the title and description.
 
 ## Features
 
-- 💬 Interactive chat interface with AI
-- 🛠️ Built-in tool system with human-in-the-loop confirmation
-- 📅 Advanced task scheduling (one-time, delayed, and recurring via cron)
-- 🌓 Dark/Light theme support
-- ⚡️ Real-time streaming responses
-- 🔄 State management and chat history
-- 🎨 Modern, responsive UI
+- AI-powered classification using GPT-4o
+- Real-time streaming responses
+- Automatic team routing
+- Linear integration via MCP
+- Human confirmation before creating issues
+- Persistent chat history (Durable Objects)
+- Dark/light theme UI
+- Health check endpoints
 
-## Prerequisites
+## How it works
 
+The `Chat` class extends `AIChatAgent` which extends `Agent`, which is a Durable Object. So each chat session gets its own Durable Object instance that stores:
+- Chat messages (`this.messages`)
+- MCP connections (`this.mcp`)
+- Scheduled tasks
+- All state in an embedded SQLite database
+
+When a request comes in, `routeAgentRequest()` automatically:
+- Extracts the agent ID from the URL
+- Gets or creates a Durable Object instance for that session
+- Routes to `Chat.onChatMessage()`
+
+You don't manually create Durable Object instances - the framework handles it.
+
+## Setup
+
+### Prerequisites
+
+- Node.js 18+
 - Cloudflare account
-- OpenAI API key (Find at [platform.openai.com](https://platform.openai.com/settings/organization/api-keys))
+- OpenAI API key
+- Linear workspace (optional)
 
-## Quick Start
+### Installation
 
-1. Create a new project:
-
+1. Clone and install:
 ```bash
-npx create-cloudflare@latest --template cloudflare/agents-starter
-```
-
-2. Install dependencies:
-
-```bash
+git clone https://github.com/sudheerb9/cf_ai_issue_classifier.git
+cd cf_ai_issue_classifier
 npm install
 ```
 
-3. Set up your environment:
-
-Create a `.dev.vars` file:
-
+2. Create `.dev.vars` file:
 ```env
-OPENAI_API_KEY=your_openai_api_key
+OPENAI_API_KEY=your_openai_api_key_here
+LINEAR_MCP_URL=https://mcp.linear.app/sse
+LINEAR_WORKSPACE=your-workspace-name
+MCP_CALLBACK_URL=https://your-app.com/mcp/callback
 ```
 
-4. Run locally:
-
+3. Start dev server:
 ```bash
 npm start
 ```
 
-5. Deploy:
+4. Open `http://localhost:5174`
+
+### Deployment
 
 ```bash
+# Set secrets
+wrangler secret put OPENAI_API_KEY
+wrangler secret put LINEAR_MCP_URL
+wrangler secret put LINEAR_WORKSPACE
+
+# Deploy
 npm run deploy
 ```
+
+## Usage
+
+Just type in the chat:
+
+```
+Title: Login page broken
+Description: Users can't log in, getting 500 errors
+```
+
+The AI will:
+1. Run `estimateSeverity`, `estimateSentiment`, and `determineTeam` in parallel
+2. Show you the results
+3. Ask for confirmation
+4. Create the issue in Linear when you confirm
+
+The Linear issue will include the original description plus the AI's analysis.
+
+## Tools
+
+### Auto-executing tools (no confirmation needed)
+
+- **estimateSeverity**: Returns critical/high/medium/low
+- **estimateSentiment**: Returns urgent/negative/neutral/positive
+- **determineTeam**: Returns Engineering/Product/Customer Support/Sales
+
+### Confirmation-required tools
+
+- **createLinearIssue**: Creates issue in Linear. This tool calls the three estimation tools internally, then uses Linear MCP to create the issue.
+
+## MCP Integration
+
+The app connects to Linear via Model Context Protocol (MCP). 
+
+When `LINEAR_MCP_URL` is set:
+1. Registers the MCP server (if not already registered)
+2. Connects to it
+3. Discovers available tools
+4. Makes those tools available to the AI model
+
+If connection fails, it retries 3 times with exponential backoff (1s, 2s, 4s). If all retries fail, it continues without Linear integration.
+
+Important: to use Linear's hosted MCP you must register an OAuth app with Linear and configure its callback URL. The MCP server will return an `authUrl` during the connection flow when OAuth is required — ensure the app's redirect/callback URI matches your `MCP_CALLBACK_URL` (for local development use a public tunnel, or set the callback to your deployed Worker URL). If OAuth is not configured on the MCP side, the connection may fail with an "OAuth configuration incomplete: missing authUrl" error.
+
+## Configuration
+
+### Environment Variables
+
+- `OPENAI_API_KEY` (required): Your OpenAI API key
+- `LINEAR_MCP_URL` (optional): Linear MCP server endpoint
+- `LINEAR_WORKSPACE` (optional): Your Linear workspace name
+- `MCP_CALLBACK_URL` (optional): OAuth callback URL for MCP
+
+### Checking Status
+
+- `/check-open-ai-key` - Check if OpenAI key is configured
+- `/check-linear-mcp` - Check if Linear MCP is configured
+- `/health` - Overall health check
 
 ## Project Structure
 
 ```
-├── src/
-│   ├── app.tsx        # Chat UI implementation
-│   ├── server.ts      # Chat agent logic
-│   ├── tools.ts       # Tool definitions
-│   ├── utils.ts       # Helper functions
-│   └── styles.css     # UI styling
+src/
+├── server.ts       # Chat agent (Durable Object)
+├── tools.ts        # AI tools
+├── utils.ts        # Helper functions
+├── app.tsx         # React UI
+└── client.tsx      # React entry point
 ```
 
-## Customization Guide
+## Development
 
-### Adding New Tools
-
-Add new tools in `tools.ts` using the tool builder:
-
-```ts
-// Example of a tool that requires confirmation
-const searchDatabase = tool({
-  description: "Search the database for user records",
-  parameters: z.object({
-    query: z.string(),
-    limit: z.number().optional()
-  })
-  // No execute function = requires confirmation
-});
-
-// Example of an auto-executing tool
-const getCurrentTime = tool({
-  description: "Get current server time",
-  parameters: z.object({}),
-  execute: async () => new Date().toISOString()
-});
-
-// Scheduling tool implementation
-const scheduleTask = tool({
-  description:
-    "schedule a task to be executed at a later time. 'when' can be a date, a delay in seconds, or a cron pattern.",
-  parameters: z.object({
-    type: z.enum(["scheduled", "delayed", "cron"]),
-    when: z.union([z.number(), z.string()]),
-    payload: z.string()
-  }),
-  execute: async ({ type, when, payload }) => {
-    // ... see the implementation in tools.ts
-  }
-});
+```bash
+npm start          # Start dev server
+npm run deploy     # Deploy to Cloudflare
+npm run check      # Type check and lint
+npm run types      # Generate types from wrangler config
 ```
-
-To handle tool confirmations, add execution functions to the `executions` object:
-
-```typescript
-export const executions = {
-  searchDatabase: async ({
-    query,
-    limit
-  }: {
-    query: string;
-    limit?: number;
-  }) => {
-    // Implementation for when the tool is confirmed
-    const results = await db.search(query, limit);
-    return results;
-  }
-  // Add more execution handlers for other tools that require confirmation
-};
-```
-
-Tools can be configured in two ways:
-
-1. With an `execute` function for automatic execution
-2. Without an `execute` function, requiring confirmation and using the `executions` object to handle the confirmed action. NOTE: The keys in `executions` should match `toolsRequiringConfirmation` in `app.tsx`.
-
-### Use a different AI model provider
-
-The starting [`server.ts`](https://github.com/cloudflare/agents-starter/blob/main/src/server.ts) implementation uses the [`ai-sdk`](https://sdk.vercel.ai/docs/introduction) and the [OpenAI provider](https://sdk.vercel.ai/providers/ai-sdk-providers/openai), but you can use any AI model provider by:
-
-1. Installing an alternative AI provider for the `ai-sdk`, such as the [`workers-ai-provider`](https://sdk.vercel.ai/providers/community-providers/cloudflare-workers-ai) or [`anthropic`](https://sdk.vercel.ai/providers/ai-sdk-providers/anthropic) provider:
-2. Replacing the AI SDK with the [OpenAI SDK](https://github.com/openai/openai-node)
-3. Using the Cloudflare [Workers AI + AI Gateway](https://developers.cloudflare.com/ai-gateway/providers/workersai/#workers-binding) binding API directly
-
-For example, to use the [`workers-ai-provider`](https://sdk.vercel.ai/providers/community-providers/cloudflare-workers-ai), install the package:
-
-```sh
-npm install workers-ai-provider
-```
-
-Add an `ai` binding to `wrangler.jsonc`:
-
-```jsonc
-// rest of file
-  "ai": {
-    "binding": "AI"
-  }
-// rest of file
-```
-
-Replace the `@ai-sdk/openai` import and usage with the `workers-ai-provider`:
-
-```diff
-// server.ts
-// Change the imports
-- import { openai } from "@ai-sdk/openai";
-+ import { createWorkersAI } from 'workers-ai-provider';
-
-// Create a Workers AI instance
-+ const workersai = createWorkersAI({ binding: env.AI });
-
-// Use it when calling the streamText method (or other methods)
-// from the ai-sdk
-- const model = openai("gpt-4o-2024-11-20");
-+ const model = workersai("@cf/deepseek-ai/deepseek-r1-distill-qwen-32b")
-```
-
-Commit your changes and then run the `agents-starter` as per the rest of this README.
-
-### Modifying the UI
-
-The chat interface is built with React and can be customized in `app.tsx`:
-
-- Modify the theme colors in `styles.css`
-- Add new UI components in the chat container
-- Customize message rendering and tool confirmation dialogs
-- Add new controls to the header
-
-### Example Use Cases
-
-1. **Customer Support Agent**
-   - Add tools for:
-     - Ticket creation/lookup
-     - Order status checking
-     - Product recommendations
-     - FAQ database search
-
-2. **Development Assistant**
-   - Integrate tools for:
-     - Code linting
-     - Git operations
-     - Documentation search
-     - Dependency checking
-
-3. **Data Analysis Assistant**
-   - Build tools for:
-     - Database querying
-     - Data visualization
-     - Statistical analysis
-     - Report generation
-
-4. **Personal Productivity Assistant**
-   - Implement tools for:
-     - Task scheduling with flexible timing options
-     - One-time, delayed, and recurring task management
-     - Task tracking with reminders
-     - Email drafting
-     - Note taking
-
-5. **Scheduling Assistant**
-   - Build tools for:
-     - One-time event scheduling using specific dates
-     - Delayed task execution (e.g., "remind me in 30 minutes")
-     - Recurring tasks using cron patterns
-     - Task payload management
-     - Flexible scheduling patterns
-
-Each use case can be implemented by:
-
-1. Adding relevant tools in `tools.ts`
-2. Customizing the UI for specific interactions
-3. Extending the agent's capabilities in `server.ts`
-4. Adding any necessary external API integrations
-
-## Screenshots
-
-**Chat Interface**
-
-<img width="324" alt="Chat interface" src="https://github.com/user-attachments/assets/ea469652-f881-44eb-809e-7e42956d0fcf" />
-
-**Tool Confirmation Flow**
-
-<img width="351" alt="Tool confirmation" src="https://github.com/user-attachments/assets/09539bea-c989-4e3a-b201-d40f9310d442" />
-
-**Task Scheduling**
-
-<img width="449" alt="Task scheduling" src="https://github.com/user-attachments/assets/0d0f5e1c-b83f-4ce7-8ed6-a68ab60ce249" />
-
-**Light Theme**
-
-<img width="548" alt="Theme toggle" src="https://github.com/user-attachments/assets/51ef37cb-822b-42dd-af3d-e490916183f7" />
-
-## Learn More
-
-- [`agents`](https://github.com/cloudflare/agents/blob/main/packages/agents/README.md)
-- [Cloudflare Agents Documentation](https://developers.cloudflare.com/agents/)
-- [Cloudflare Workers Documentation](https://developers.cloudflare.com/workers/)
-
-## License
-
-MIT

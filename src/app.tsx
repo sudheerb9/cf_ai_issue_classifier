@@ -29,7 +29,8 @@ import {
 // List of tools that require human confirmation
 // NOTE: this should match the tools that don't have execute functions in tools.ts
 const toolsRequiringConfirmation: (keyof typeof tools)[] = [
-  "getWeatherInformation"
+  "getWeatherInformation",
+  "createLinearIssue"
 ];
 
 export default function Chat() {
@@ -138,6 +139,7 @@ export default function Chat() {
   return (
     <div className="h-screen w-full p-4 flex justify-center items-center bg-fixed overflow-hidden">
       <HasOpenAIKey />
+      <LinearMcpStatus />
       <div className="h-[calc(100vh-2rem)] w-full mx-auto max-w-lg flex flex-col shadow-xl rounded-md overflow-hidden relative border border-neutral-300 dark:border-neutral-800">
         <div className="px-4 py-3 border-b border-neutral-300 dark:border-neutral-800 flex items-center gap-3 sticky top-0 z-10">
           <div className="flex items-center justify-center h-8 w-8">
@@ -251,6 +253,10 @@ export default function Chat() {
                       <div>
                         {m.parts?.map((part, i) => {
                           if (part.type === "text") {
+                            // Extract Linear issue URL from text
+                            const linearUrlMatch = part.text.match(/https:\/\/linear\.app\/[^\s\)]+/);
+                            const linearIssueIdMatch = part.text.match(/linear\.app\/[^\/]+\/issue\/([A-Z]+-\d+)/i);
+                            
                             return (
                               // biome-ignore lint/suspicious/noArrayIndexKey: immutable index
                               <div key={i}>
@@ -263,6 +269,9 @@ export default function Chat() {
                                     part.text.startsWith("scheduled message")
                                       ? "border-accent/50"
                                       : ""
+                                  } ${
+                                    linearUrlMatch ? "border-green-500/50"
+                                      : ""
                                   } relative`}
                                 >
                                   {part.text.startsWith(
@@ -272,6 +281,11 @@ export default function Chat() {
                                       🕒
                                     </span>
                                   )}
+                                  {linearUrlMatch && (
+                                    <span className="absolute -top-3 -left-2 text-base">
+                                      📋
+                                    </span>
+                                  )}
                                   <MemoizedMarkdown
                                     id={`${m.id}-${i}`}
                                     content={part.text.replace(
@@ -279,6 +293,33 @@ export default function Chat() {
                                       ""
                                     )}
                                   />
+                                  {linearUrlMatch && (
+                                    <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-700">
+                                    <a
+                                      href={linearUrlMatch[0]}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#5E6AD2] hover:bg-[#4E5AC2] text-white rounded-md text-sm font-medium transition-colors"
+                                    >
+                                      <svg
+                                        className="w-4 h-4"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        viewBox="0 0 24 24"
+                                      >
+                                        <path
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                          strokeWidth={2}
+                                          d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+                                        />
+                                      </svg>
+                                      {linearIssueIdMatch
+                                        ? `View Issue ${linearIssueIdMatch[1]} in Linear`
+                                        : "View Issue in Linear"}
+                                    </a>
+                                  </div>
+                                  )}
                                 </Card>
                                 <p
                                   className={`text-xs text-muted-foreground mt-1 ${
@@ -420,6 +461,10 @@ const hasOpenAiKeyPromise = fetch("/check-open-ai-key").then((res) =>
   res.json<{ success: boolean }>()
 );
 
+const linearMcpStatusPromise = fetch("/check-linear-mcp").then((res) =>
+  res.json<{ success: boolean }>()
+);
+
 function HasOpenAIKey() {
   const hasOpenAiKey = use(hasOpenAiKeyPromise);
 
@@ -479,6 +524,50 @@ function HasOpenAIKey() {
                   >
                     instructions.
                   </a>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
+function LinearMcpStatus() {
+  const mcpStatus = use(linearMcpStatusPromise);
+
+  if (!mcpStatus.success) {
+    return (
+      <div className="fixed top-0 left-0 right-0 z-50 bg-yellow-500/10 backdrop-blur-sm">
+        <div className="max-w-3xl mx-auto p-4">
+          <div className="bg-white dark:bg-neutral-900 rounded-lg shadow-lg border border-yellow-200 dark:border-yellow-900 p-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 bg-yellow-100 dark:bg-yellow-900/30 rounded-full">
+                <svg
+                  className="w-5 h-5 text-yellow-600 dark:text-yellow-400"
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-labelledby="warningIcon"
+                >
+                  <title id="warningIcon">Warning Icon</title>
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="8" x2="12" y2="12" />
+                  <line x1="12" y1="16" x2="12.01" y2="16" />
+                </svg>
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold text-yellow-600 dark:text-yellow-400 mb-2">
+                  Linear MCP Not Configured
+                </h3>
+                <p className="text-neutral-600 dark:text-neutral-300 text-sm">
+                  Add <code className="bg-yellow-100 dark:bg-yellow-900/30 px-1.5 py-0.5 rounded text-yellow-600 dark:text-yellow-400 font-mono">LINEAR_MCP_URL</code> to your <code className="bg-yellow-100 dark:bg-yellow-900/30 px-1.5 py-0.5 rounded text-yellow-600 dark:text-yellow-400 font-mono">.dev.vars</code> file for local development, or set it as a secret in production.
                 </p>
               </div>
             </div>
